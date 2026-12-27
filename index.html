@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>For Anchal</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #02030a;
+      font-family: Georgia, "Times New Roman", serif;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    #ui-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: center;
+      padding-bottom: 24px;
+      gap: 12px;
+      z-index: 10;
+    }
+    #signature-pill {
+      opacity: 0;
+      transform: translateY(12px);
+      transition: opacity 1.8s ease, transform 1.8s ease;
+      background: rgba(14, 10, 28, 0.55);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 200, 215, 0.28);
+      border-radius: 999px;
+      padding: 10px 26px;
+      text-align: center;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45), 0 0 24px rgba(255, 160, 190, 0.16);
+    }
+    #signature-pill.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    #signature-pill .from {
+      font-size: 13px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: #f6d38b;
+      text-shadow: 0 0 12px rgba(246, 211, 139, 0.55);
+      margin-bottom: 2px;
+    }
+    #signature-pill .plea {
+      font-size: 17px;
+      font-style: italic;
+      color: #ffd6e2;
+      text-shadow: 0 0 14px rgba(255, 150, 185, 0.55);
+    }
+    #controls {
+      pointer-events: auto;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+    .glass-btn {
+      background: rgba(16, 14, 34, 0.58);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 220, 230, 0.25);
+      color: #fceaf0;
+      font-family: inherit;
+      font-size: 13px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      padding: 9px 18px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.25s ease;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+    }
+    .glass-btn:hover {
+      background: rgba(255, 165, 195, 0.22);
+      border-color: rgba(255, 215, 160, 0.6);
+      transform: translateY(-1px);
+    }
+    .glass-btn:active {
+      transform: translateY(0);
+    }
+    #hint {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(245, 228, 238, 0.65);
+      font-size: 12px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      pointer-events: none;
+      text-align: center;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.8);
+      z-index: 10;
+    }
+  </style>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div id="hint">Drag to orbit &bull; Scroll to zoom &bull; Tap water or lotus</div>
+  <div id="ui-layer">
+    <div id="signature-pill">
+      <div class="from">From Rohan</div>
+      <div class="plea">Please maan jaiye 🥺❤️</div>
+    </div>
+    <div id="controls">
+      <button class="glass-btn" id="btn-replay">Replay</button>
+      <button class="glass-btn" id="btn-bloom">Bloom</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const container = document.getElementById('canvas-container');
+      const signaturePill = document.getElementById('signature-pill');
+      const btnReplay = document.getElementById('btn-replay');
+      const btnBloom = document.getElementById('btn-bloom');
+
+      // Scene & Camera
+      const scene = new THREE.Scene();
+      scene.fog = new THREE.FogExp2(0x030512, 0.012);
+
+      const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 300);
+      let spherical = { theta: 0.3, phi: 1.08, radius: 19.5 };
+      let targetSpherical = { theta: 0.3, phi: 1.08, radius: 19.5 };
+      const lookTarget = new THREE.Vector3(0, 1.1, 0);
+
+      function updateCamera() {
+        spherical.theta += (targetSpherical.theta - spherical.theta) * 0.08;
+        spherical.phi += (targetSpherical.phi - spherical.phi) * 0.08;
+        spherical.radius += (targetSpherical.radius - spherical.radius) * 0.08;
+        camera.position.x = lookTarget.x + spherical.radius * Math.sin(spherical.phi) * Math.sin(spherical.theta);
+        camera.position.y = lookTarget.y + spherical.radius * Math.cos(spherical.phi);
+        camera.position.z = lookTarget.z + spherical.radius * Math.sin(spherical.phi) * Math.cos(spherical.theta);
+        camera.lookAt(lookTarget);
+      }
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.12;
+      container.appendChild(renderer.domElement);
+
+      // Lighting
+      const ambientLight = new THREE.AmbientLight(0x3a2e5c, 0.9);
+      scene.add(ambientLight);
+
+      const moonLight = new THREE.DirectionalLight(0xfff0dd, 1.85);
+      moonLight.position.set(-10, 26, -18);
+      moonLight.castShadow = true;
+      moonLight.shadow.mapSize.width = 1024;
+      moonLight.shadow.mapSize.height = 1024;
+      moonLight.shadow.camera.near = 5;
+      moonLight.shadow.camera.far = 65;
+      moonLight.shadow.camera.left = -14;
+      moonLight.shadow.camera.right = 14;
+      moonLight.shadow.camera.top = 14;
+      moonLight.shadow.camera.bottom = -14;
+      scene.add(moonLight);
+
+      const rimLight = new THREE.DirectionalLight(0xff8fb8, 0.85);
+      rimLight.position.set(14, 10, 12);
+      scene.add(rimLight);
+
+      const coreLight = new THREE.PointLight(0xffcc66, 2.2, 18);
+      coreLight.position.set(0, 1.8, 0);
+      scene.add(coreLight);
+
+      // Cosmic Sky Dome Shader
+      const skyGeo = new THREE.SphereGeometry(140, 32, 24);
+      const skyMat = new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        uniforms: {
+          uTime: { value: 0 }
+        },
+        vertexShader: `
+          varying vec3 vWorldPos;
+          void main() {
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          varying vec3 vWorldPos;
+          uniform float uTime;
+          void main() {
+            vec3 dir = normalize(vWorldPos);
+            float h = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);
+            vec3 bottom = vec3(0.01, 0.015, 0.05);
+            vec3 mid = vec3(0.035, 0.025, 0.12);
+            vec3 top = vec3(0.008, 0.01, 0.035);
+            vec3 col = mix(bottom, mid, smoothstep(0.0, 0.45, h));
+            col = mix(col, top, smoothstep(0.45, 1.0, h));
+            float band = exp(-pow((dir.y - 0.18 + sin(dir.x * 3.0 + uTime * 0.05) * 0.08) * 3.8, 2.0));
+            col += vec3(0.14, 0.04, 0.16) * band * 0.65;
+            col += vec3(0.02, 0.09, 0.15) * exp(-pow((dir.z + 0.4) * 2.5, 2.0)) * band * 0.7;
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `
+      });
+      scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+      // Additive Nebula Clouds
+      function createNebulaSprite(color1, color2, scale, pos, opacity) {
+        const c = document.createElement('canvas');
+        c.width = c.height = 256;
+        const ctx = c.getContext('2d');
+        const g = ctx.createRadialGradient(128, 128, 10, 128, 128, 128);
+        g.addColorStop(0, color1);
+        g.addColorStop(0.45, color2);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 256, 256);
+        const tex = new THREE.CanvasTexture(c);
+        const mat = new THREE.SpriteMaterial({
+          map: tex,
+          transparent: true,
+          opacity,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        });
+        const sp = new THREE.Sprite(mat);
+        sp.scale.set(scale, scale * 0.65, 1);
+        sp.position.copy(pos);
+        scene.add(sp);
+      }
+      createNebulaSprite('rgba(165, 70, 210, 0.32)', 'rgba(65, 30, 130, 0.12)', 58, new THREE.Vector3(-24, 18, -55), 0.75);
+      createNebulaSprite('rgba(40, 150, 195, 0.28)', 'rgba(20, 60, 120, 0.10)', 64, new THREE.Vector3(26, 22, -62), 0.7);
+      createNebulaSprite('rgba(235, 110, 165, 0.22)', 'rgba(90, 25, 85, 0.08)', 48, new THREE.Vector3(2, 16, -48), 0.65);
+
+      // 2,400 Twinkling 3D Stars
+      const starCount = 2400;
+      const starGeo = new THREE.BufferGeometry();
+      const starPos = new Float32Array(starCount * 3);
+      const starCol = new Float32Array(starCount * 3);
+      for (let i = 0; i < starCount; i++) {
+        const r = 45 + Math.random() * 85;
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(Math.random() * 0.92); // keep mostly above horizon
+        starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+        starPos[i * 3 + 1] = Math.abs(r * Math.cos(phi)) + 1.5;
+        starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+        const tint = Math.random();
+        starCol[i * 3] = tint > 0.7 ? 1.0 : 0.85;
+        starCol[i * 3 + 1] = tint > 0.4 ? 0.9 : 0.82;
+        starCol[i * 3 + 2] = tint < 0.3 ? 1.0 : 0.95;
+      }
+      starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+      starGeo.setAttribute('color', new THREE.BufferAttribute(starCol, 3));
+      const starMat = new THREE.PointsMaterial({
+        size: 0.36,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const stars = new THREE.Points(starGeo, starMat);
+      scene.add(stars);
+
+      // Glowing Moon
+      const moonGeo = new THREE.SphereGeometry(3.2, 32, 32);
+      const moonMat = new THREE.MeshBasicMaterial({ color: 0xfff5e4 });
+      const moon = new THREE.Mesh(moonGeo, moonMat);
+      moon.position.set(-14, 24, -46);
+      scene.add(moon);
+      createNebulaSprite('rgba(255, 240, 210, 0.5)', 'rgba(200, 175, 255, 0.14)', 22, new THREE.Vector3(-14, 24, -46), 0.9);
+
+      // Shooting Stars
+      const shootingStars = [];
+      function spawnShootingStar() {
+        const len = 6 + Math.random() * 6;
+        const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(-len, len * 0.4, 0)]);
+        const m = new THREE.LineBasicMaterial({ color: 0xfff0dd, transparent: true, opacity: 0.9 });
+        const line = new THREE.Line(g, m);
+        line.position.set(-30 + Math.random() * 60, 18 + Math.random() * 18, -40 - Math.random() * 25);
+        scene.add(line);
+        shootingStars.push({ mesh: line, vx: 0.8 + Math.random() * 0.5, vy: -0.3 - Math.random() * 0.25, life: 1.0 });
+      }
+
+      // Custom GLSL Reflective Rippling Pond
+      const pondUniforms = {
+        uTime: { value: 0 },
+        uRippleTime: { value: -10 },
+        uRippleCenter: { value: new THREE.Vector2(0, 0) },
+        uLotusScale: { value: 0 }
+      };
+      const pondGeo = new THREE.CircleGeometry(28, 96);
+      pondGeo.rotateX(-Math.PI / 2);
+      const pondMat = new THREE.ShaderMaterial({
+        transparent: true,
+        uniforms: pondUniforms,
+        vertexShader: `
+          uniform float uTime;
+          uniform float uRippleTime;
+          uniform vec2 uRippleCenter;
+          varying vec2 vUv;
+          varying vec3 vWorldPos;
+          varying float vWave;
+          void main() {
+            vUv = uv;
+            vec3 p = position;
+            float d = length(p.xz);
+            float w = sin(d * 1.4 - uTime * 2.1) * 0.045 * exp(-d * 0.055);
+            w += sin(p.x * 0.9 + uTime * 1.2) * cos(p.z * 0.9 - uTime * 0.9) * 0.025;
+            float rt = uTime - uRippleTime;
+            if (rt > 0.0 && rt < 4.5) {
+              float rd = length(p.xz - uRippleCenter);
+              float ring = exp(-pow((rd - rt * 3.8) * 1.1, 2.0)) * (1.0 - rt / 4.5);
+              w += sin((rd - rt * 3.8) * 5.0) * ring * 0.12;
+            }
+            p.y += w;
+            vWave = w;
+            vec4 wp = modelMatrix * vec4(p, 1.0);
+            vWorldPos = wp.xyz;
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uRippleTime;
+          uniform vec2 uRippleCenter;
+          uniform float uLotusScale;
+          varying vec2 vUv;
+          varying vec3 vWorldPos;
+          varying float vWave;
+          void main() {
+            vec2 xz = vWorldPos.xz;
+            float d = length(xz);
+            vec3 deep = vec3(0.015, 0.028, 0.085);
+            vec3 mid = vec3(0.05, 0.06, 0.19);
+            float fresnel = smoothstep(0.0, 22.0, d);
+            vec3 col = mix(deep, mid, fresnel * 0.75);
+
+            // Moonlight shimmer path
+            float moonPath = exp(-pow((xz.x + 3.8) * 0.28, 2.0)) * smoothstep(2.0, -24.0, xz.z);
+            col += vec3(0.95, 0.86, 0.74) * moonPath * (0.28 + 0.22 * sin(xz.z * 2.4 + uTime * 2.5));
+
+            // Caustic rings
+            float caustic = sin(d * 2.6 - uTime * 2.2) * 0.5 + 0.5;
+            col += vec3(0.28, 0.45, 0.72) * pow(caustic, 5.0) * exp(-d * 0.09) * 0.25;
+
+            // Golden interactive ripple
+            float rt = uTime - uRippleTime;
+            if (rt > 0.0 && rt < 4.5) {
+              float rd = length(xz - uRippleCenter);
+              float ring = exp(-pow((rd - rt * 3.8) * 1.4, 2.0)) * (1.0 - rt / 4.5);
+              col += vec3(1.0, 0.78, 0.48) * ring * 0.65;
+            }
+
+            // Lotus contact shadow
+            float shadow = exp(-pow(d / 3.8, 2.0)) * uLotusScale;
+            col *= (1.0 - shadow * 0.55);
+
+            // Warm golden core glow reflection
+            col += vec3(1.0, 0.62, 0.76) * exp(-pow(d / 6.2, 2.0)) * uLotusScale * 0.22;
+
+            float alpha = smoothstep(28.0, 20.0, d) * 0.94;
+            gl_FragColor = vec4(col, alpha);
+          }
+        `
+      });
+      const pond = new THREE.Mesh(pondGeo, pondMat);
+      pond.receiveShadow = true;
+      scene.add(pond);
+
+      // 16 Multilingual Apologies
+      const apologies = [
+        "I am sorry Anchal",
+        "मुझे माफ़ कर दो आँचल",
+        "Lo siento Anchal",
+        "Je suis désolé Anchal",
+        "Mi dispiace Anchal",
+        "Es tut mir leid Anchal",
+        "ごめんなさい Anchal",
+        "미안해 Anchal",
+        "对不起 Anchal",
+        "Desculpa Anchal",
+        "Извини Anchal",
+        "أنا آسف Anchal",
+        "মাফ করো Anchal",
+        "ਮੈਨੂੰ ਮਾਫ਼ ਕਰ ਦਿਓ Anchal",
+        "મને માફ કરજે Anchal",
+        "Özür dilerim Anchal"
+      ];
+
+      function makeTextSprite(text, color, fontSize, glowColor) {
+        const c = document.createElement('canvas');
+        c.width = 768;
+        c.height = 160;
+        const ctx = c.getContext('2d');
+        ctx.clearRect(0, 0, c.width, c.height);
+        ctx.font = `italic ${fontSize}px Georgia, "Times New Roman", serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.shadowColor = glowColor;
+        ctx.shadowBlur = 22;
+        ctx.fillStyle = color;
+        ctx.fillText(text, c.width / 2, c.height / 2);
+        const tex = new THREE.CanvasTexture(c);
+        const mat = new THREE.SpriteMaterial({
+          map: tex,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        });
+        const sp = new THREE.Sprite(mat);
+        sp.scale.set(6.2, 1.3, 1);
+        return sp;
+      }
+
+      const apologySprites = apologies.map((txt, idx) => {
+        const sp = makeTextSprite(txt, '#ffe8f0', 46, '#ff88b8');
+        scene.add(sp);
+        return {
+          sprite: sp,
+          angleOffset: (idx / apologies.length) * Math.PI * 2,
+          startRadius: 12.5 + (idx % 3) * 1.4,
+          startY: 7.5 + (idx % 4) * 1.35,
+          speed: 0.72 + (idx % 3) * 0.08
+        };
+      });
+
+      // Procedural Lotus Petal Texture with "I love you" calligraphy
+      function createPetalTexture(tierRatio) {
+        const c = document.createElement('canvas');
+        c.width = 256;
+        c.height = 512;
+        const ctx = c.getContext('2d');
+        const g = ctx.createLinearGradient(0, 512, 0, 0);
+        if (tierRatio < 0.35) {
+          g.addColorStop(0, '#ffd480');
+          g.addColorStop(0.25, '#f77fa7');
+          g.addColorStop(0.7, '#ffbad2');
+          g.addColorStop(1, '#fff3f7');
+        } else if (tierRatio < 0.75) {
+          g.addColorStop(0, '#a62657');
+          g.addColorStop(0.35, '#e85b8e');
+          g.addColorStop(0.78, '#ffabc9');
+          g.addColorStop(1, '#fff0f5');
+        } else {
+          g.addColorStop(0, '#6e163b');
+          g.addColorStop(0.35, '#c93c74');
+          g.addColorStop(0.78, '#f58ab3');
+          g.addColorStop(1, '#ffe8f1');
+        }
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 256, 512);
+
+        // Subtle veins
+        ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+        ctx.lineWidth = 1.5;
+        for (let i = -5; i <= 5; i++) {
+          ctx.beginPath();
+          ctx.moveTo(128, 512);
+          ctx.quadraticCurveTo(128 + i * 24, 260, 128 + i * 14, 15);
+          ctx.stroke();
+        }
+
+        // Calligraphy
+        ctx.save();
+        ctx.translate(128, 256);
+        ctx.rotate(-Math.PI / 2);
+        ctx.font = 'italic bold 36px Georgia, serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.shadowColor = 'rgba(255, 220, 150, 0.9)';
+        ctx.shadowBlur = 10;
+        ctx.fillStyle = '#fff9ee';
+        ctx.fillText('I love you  •  I love you', 0, 0);
+        ctx.restore();
+
+        return new THREE.CanvasTexture(c);
+      }
+
+      function buildPetalGeometry(length, width, curveDepth) {
+        const geo = new THREE.PlaneGeometry(width, length, 10, 18);
+        const pos = geo.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          const x = pos.getX(i);
+          const y = pos.getY(i) + length / 2; // shift base to 0
+          const v = y / length;
+          const u = x / (width / 2);
+          // Pointed lotus silhouette
+          const taper = Math.sin(Math.pow(v, 0.72) * Math.PI);
+          const nx = x * taper * (1 - 0.12 * v);
+          const cup = Math.pow(u, 2) * curveDepth * Math.sin(v * Math.PI);
+          const arch = Math.sin(v * Math.PI * 0.85) * (length * 0.14);
+          pos.setXYZ(i, nx, y, cup + arch);
+        }
+        geo.computeVertexNormals();
+        return geo;
+      }
+
+      // Build Vast 5-Tier 48-Petal 3D Lotus
+      const lotusGroup = new THREE.Group();
+      lotusGroup.position.y = 0.08;
+      scene.add(lotusGroup);
+
+      const tiers = [
+        { count: 8,  length: 2.8, width: 1.5, curve: 0.48, openAngle: 0.42, radius: 0.35, tierRatio: 0.15 },
+        { count: 9,  length: 3.6, width: 1.9, curve: 0.52, openAngle: 0.68, radius: 0.52, tierRatio: 0.35 },
+        { count: 10, length: 4.5, width: 2.2, curve: 0.54, openAngle: 0.96, radius: 0.72, tierRatio: 0.55 },
+        { count: 10, length: 5.4, width: 2.5, curve: 0.50, openAngle: 1.24, radius: 0.92, tierRatio: 0.75 },
+        { count: 11, length: 6.2, width: 2.7, curve: 0.42, openAngle: 1.44, radius: 1.08, tierRatio: 0.95 }
+      ];
+
+      const petalObjects = [];
+      tiers.forEach((tier, tIdx) => {
+        const tex = createPetalTexture(tier.tierRatio);
+        const geo = buildPetalGeometry(tier.length, tier.width, tier.curve);
+        const mat = new THREE.MeshStandardMaterial({
+          map: tex,
+          side: THREE.DoubleSide,
+          roughness: 0.38,
+          metalness: 0.08,
+          emissive: new THREE.Color(tIdx === 0 ? 0x552211 : 0x330d20),
+          emissiveIntensity: 0.45
+        });
+
+        for (let i = 0; i < tier.count; i++) {
+          const angle = (i / tier.count) * Math.PI * 2 + tIdx * 0.38;
+          const pivot = new THREE.Group();
+          pivot.rotation.y = angle;
+          pivot.position.set(Math.sin(angle) * tier.radius, tIdx * 0.04, Math.cos(angle) * tier.radius);
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          pivot.add(mesh);
+          lotusGroup.add(pivot);
+          petalObjects.push({
+            mesh,
+            targetOpen: tier.openAngle,
+            tierIndex: tIdx
+          });
+        }
+      });
+
+      // Golden Stamen Core
+      const coreGeo = new THREE.CylinderGeometry(0.68, 0.42, 0.85, 24);
+      const coreMat = new THREE.MeshStandardMaterial({
+        color: 0xf7c948,
+        emissive: 0xd98218,
+        emissiveIntensity: 0.65,
+        roughness: 0.4
+      });
+      const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+      coreMesh.position.y = 0.45;
+      lotusGroup.add(coreMesh);
+
+      // Drifting Golden Pollen Embers
+      const emberCount = 180;
+      const emberGeo = new THREE.BufferGeometry();
+      const emberPos = new Float32Array(emberCount * 3);
+      const emberSpeed = [];
+      for (let i = 0; i < emberCount; i++) {
+        emberPos[i * 3] = (Math.random() - 0.5) * 8;
+        emberPos[i * 3 + 1] = Math.random() * 6;
+        emberPos[i * 3 + 2] = (Math.random() - 0.5) * 8;
+        emberSpeed.push(0.008 + Math.random() * 0.015);
+      }
+      emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPos, 3));
+      const emberMat = new THREE.PointsMaterial({
+        size: 0.14,
+        color: 0xffdd88,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const embers = new THREE.Points(emberGeo, emberMat);
+      scene.add(embers);
+
+      // Love Burst Pool
+      const bursts = [];
+      const loveMessages = [
+        "I love you Anchal ❤️",
+        "From Rohan • Please maan jaiye",
+        "Forever yours 🥺❤️",
+        "I'm really sorry, my love"
+      ];
+      function triggerLoveBurst() {
+        for (let i = 0; i < 4; i++) {
+          const msg = loveMessages[i % loveMessages.length];
+          const sp = makeTextSprite(msg, '#ffe6b8', 42, '#ff77aa');
+          sp.scale.set(4.5, 0.95, 1);
+          sp.position.set((Math.random() - 0.5) * 2.5, 1.5, (Math.random() - 0.5) * 2.5);
+          scene.add(sp);
+          bursts.push({
+            sprite: sp,
+            vx: (Math.random() - 0.5) * 0.035,
+            vy: 0.032 + Math.random() * 0.025,
+            vz: (Math.random() - 0.5) * 0.035,
+            life: 1.0
+          });
+        }
+        pondUniforms.uRippleTime.value = clockTime;
+        pondUniforms.uRippleCenter.value.set(0, 0);
+      }
+
+      // Animation Timeline
+      let clockTime = 0;
+      let startTime = 0;
+      const convergeDuration = 7.2;
+
+      function resetSequence() {
+        startTime = clockTime;
+        signaturePill.classList.remove('visible');
+        pondUniforms.uRippleTime.value = -10;
+      }
+
+      btnReplay.addEventListener('click', resetSequence);
+      btnBloom.addEventListener('click', () => {
+        if (clockTime - startTime < convergeDuration) {
+          startTime = clockTime - convergeDuration - 0.5;
+        }
+        triggerLoveBurst();
+      });
+
+      // Pointer Orbit & Tap
+      let isDragging = false;
+      let prevX = 0, prevY = 0, dragDist = 0;
+      renderer.domElement.addEventListener('pointerdown', (e) => {
+        isDragging = true;
+        prevX = e.clientX;
+        prevY = e.clientY;
+        dragDist = 0;
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (!isDragging) return;
+        const dx = e.clientX - prevX;
+        const dy = e.clientY - prevY;
+        dragDist += Math.hypot(dx, dy);
+        prevX = e.clientX;
+        prevY = e.clientY;
+        targetSpherical.theta -= dx * 0.0055;
+        targetSpherical.phi = Math.max(0.28, Math.min(1.42, targetSpherical.phi - dy * 0.005));
+      });
+      window.addEventListener('pointerup', (e) => {
+        if (isDragging && dragDist < 8) {
+          const rx = ((e.clientX / window.innerWidth) - 0.5) * 14;
+          const rz = ((e.clientY / window.innerHeight) - 0.5) * 14;
+          pondUniforms.uRippleTime.value = clockTime;
+          pondUniforms.uRippleCenter.value.set(rx, rz);
+          if (clockTime - startTime > convergeDuration) {
+            triggerLoveBurst();
+          }
+        }
+        isDragging = false;
+      });
+      window.addEventListener('wheel', (e) => {
+        targetSpherical.radius = Math.max(9.5, Math.min(34, targetSpherical.radius + e.deltaY * 0.014));
+      }, { passive: true });
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      // Main Render Loop
+      const clock = new THREE.Clock();
+      let lastShoot = 0;
+      function animate() {
+        requestAnimationFrame(animate);
+        const dt = Math.min(clock.getDelta(), 0.05);
+        clockTime += dt;
+        const elapsed = clockTime - startTime;
+
+        skyMat.uniforms.uTime.value = clockTime;
+        pondUniforms.uTime.value = clockTime;
+
+        // Gentle auto-orbit when idle
+        if (!isDragging) {
+          targetSpherical.theta += dt * 0.055;
+        }
+        updateCamera();
+
+        // Phase 1: Apologies Spiral In
+        const pConverge = Math.min(1, elapsed / convergeDuration);
+        apologySprites.forEach((obj) => {
+          const t = Math.min(1, pConverge * obj.speed * 1.15);
+          const ease = 1 - Math.pow(1 - t, 2.4);
+          const angle = obj.angleOffset + elapsed * 0.65;
+          const r = obj.startRadius * (1 - ease);
+          const y = obj.startY * (1 - ease) + 0.25;
+          obj.sprite.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
+          const fadeIn = Math.min(1, elapsed * 0.8);
+          const fadeOut = t > 0.78 ? Math.max(0, 1 - (t - 0.78) / 0.22) : 1;
+          obj.sprite.material.opacity = fadeIn * fadeOut * 0.92;
+        });
+
+        // Phase 2 & 3: Lotus Bloom
+        const bloomRaw = Math.max(0, Math.min(1, (elapsed - (convergeDuration - 1.0)) / 4.2));
+        const bloomEase = 1 - Math.pow(1 - bloomRaw, 3);
+        lotusGroup.scale.setScalar(Math.max(0.001, bloomEase));
+        lotusGroup.rotation.y = clockTime * 0.06;
+        pondUniforms.uLotusScale.value = bloomEase;
+
+        petalObjects.forEach((p) => {
+          const tierDelay = p.tierIndex * 0.08;
+          const tp = Math.max(0, Math.min(1, (bloomRaw - tierDelay) / (1 - tierDelay)));
+          const te = 1 - Math.pow(1 - tp, 2.5);
+          const sway = Math.sin(clockTime * 1.4 + p.tierIndex) * 0.025 * te;
+          p.mesh.rotation.x = te * p.targetOpen + sway;
+        });
+
+        if (bloomRaw > 0.65 && !signaturePill.classList.contains('visible')) {
+          signaturePill.classList.add('visible');
+        }
+
+        // Embers
+        const ep = embers.geometry.attributes.position;
+        for (let i = 0; i < emberCount; i++) {
+          let y = ep.getY(i) + emberSpeed[i];
+          if (y > 8) y = 0.2;
+          ep.setY(i, y);
+        }
+        ep.needsUpdate = true;
+        emberMat.opacity = bloomEase * 0.85;
+
+        // Shooting Stars
+        if (clockTime - lastShoot > 4.5 + Math.random() * 4) {
+          spawnShootingStar();
+          lastShoot = clockTime;
+        }
+        for (let i = shootingStars.length - 1; i >= 0; i--) {
+          const s = shootingStars[i];
+          s.mesh.position.x += s.vx;
+          s.mesh.position.y += s.vy;
+          s.life -= dt * 0.9;
+          s.mesh.material.opacity = Math.max(0, s.life);
+          if (s.life <= 0) {
+            scene.remove(s.mesh);
+            shootingStars.splice(i, 1);
+          }
+        }
+
+        // Love Bursts
+        for (let i = bursts.length - 1; i >= 0; i--) {
+          const b = bursts[i];
+          b.sprite.position.x += b.vx;
+          b.sprite.position.y += b.vy;
+          b.sprite.position.z += b.vz;
+          b.life -= dt * 0.28;
+          b.sprite.material.opacity = Math.max(0, b.life);
+          if (b.life <= 0) {
+            scene.remove(b.sprite);
+            bursts.splice(i, 1);
+          }
+        }
+
+        stars.rotation.y = clockTime * 0.008;
+        renderer.render(scene, camera);
+      }
+
+      animate();
+    })();
+  </script>
+</body>
+</html>
